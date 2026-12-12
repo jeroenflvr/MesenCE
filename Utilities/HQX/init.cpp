@@ -20,11 +20,16 @@
 #include <stdint.h>
 #include "hqx.h"
 
-uint32_t   RGBtoYUV[16777216];
+uint32_t*  RGBtoYUV = nullptr;
 uint32_t   YUV1, YUV2;
 
 void HQX_CALLCONV hqxInit(void)
 {
+    /* The lookup table is 64 MB: only allocate it once the filter is actually used (zero-initialized, like a static array) */
+    if (!RGBtoYUV) {
+        RGBtoYUV = new uint32_t[16777216]();
+    }
+
     /* Initalize RGB to YUV lookup table */
     uint32_t c, r, g, b, y, u, v;
     for (c = 0; c < 16777215; c++) {

@@ -49,6 +49,9 @@
     <ClInclude Include="Debugger\DebuggerFeatures.h">
       <Filter>Debugger</Filter>
     </ClInclude>
+    <ClInclude Include="Debugger\DebuggerStub.h">
+      <Filter>Debugger</Filter>
+    </ClInclude>
     <ClInclude Include="Debugger\DebugTypes.h">
       <Filter>Debugger</Filter>
     </ClInclude>

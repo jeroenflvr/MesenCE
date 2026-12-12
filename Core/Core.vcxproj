@@ -450,6 +450,7 @@
     <ClInclude Include="Shared\CpuType.h" />
     <ClInclude Include="Debugger\BaseTraceLogger.h" />
     <ClInclude Include="Debugger\DebuggerFeatures.h" />
+    <ClInclude Include="Debugger\DebuggerStub.h" />
     <ClInclude Include="Debugger\ITraceLogger.h" />
     <ClInclude Include="Debugger\TraceLogFileSaver.h" />
     <ClInclude Include="Gameboy\Carts\GbsCart.h" />

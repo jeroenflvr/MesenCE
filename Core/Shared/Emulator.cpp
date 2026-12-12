@@ -28,14 +28,41 @@
 #include "Shared/Interfaces/IBarcodeReader.h"
 #include "Shared/Interfaces/ITapeRecorder.h"
 #include "Shared/BaseControlManager.h"
-#include "SNES/SnesConsole.h"
 #include "SNES/SnesDefaultVideoFilter.h"
-#include "NES/NesConsole.h"
-#include "Gameboy/Gameboy.h"
-#include "PCE/PceConsole.h"
-#include "SMS/SmsConsole.h"
-#include "GBA/GbaConsole.h"
-#include "WS/WsConsole.h"
+
+//All cores are included by default. Builds that only need some of them (e.g. the WebAssembly build)
+//can define MESEN_CUSTOM_CORES along with one MESEN_CORE_xxx macro for each core to include.
+#ifndef MESEN_CUSTOM_CORES
+	#define MESEN_CORE_NES
+	#define MESEN_CORE_SNES
+	#define MESEN_CORE_GAMEBOY
+	#define MESEN_CORE_PCE
+	#define MESEN_CORE_SMS
+	#define MESEN_CORE_GBA
+	#define MESEN_CORE_WS
+#endif
+
+#ifdef MESEN_CORE_NES
+	#include "NES/NesConsole.h"
+#endif
+#ifdef MESEN_CORE_SNES
+	#include "SNES/SnesConsole.h"
+#endif
+#ifdef MESEN_CORE_GAMEBOY
+	#include "Gameboy/Gameboy.h"
+#endif
+#ifdef MESEN_CORE_PCE
+	#include "PCE/PceConsole.h"
+#endif
+#ifdef MESEN_CORE_SMS
+	#include "SMS/SmsConsole.h"
+#endif
+#ifdef MESEN_CORE_GBA
+	#include "GBA/GbaConsole.h"
+#endif
+#ifdef MESEN_CORE_WS
+	#include "WS/WsConsole.h"
+#endif
 #include "Debugger/Debugger.h"
 #include "Debugger/BaseEventManager.h"
 #include "Debugger/DebugTypes.h"
@@ -74,6 +101,11 @@ Emulator::Emulator()
 
 	_debugRequestCount = 0;
 	_blockDebuggerRequestCount = 0;
+
+#ifdef MESEN_NO_THREADS
+	//Everything runs on the host's thread, which is the emulation thread
+	_emulationThreadId = std::this_thread::get_id();
+#endif
 
 	_videoDecoder->Init();
 }
@@ -162,17 +194,7 @@ void Emulator::Run()
 	_lastFrameTimer.Reset();
 
 	while(!_stopFlag) {
-		bool useRunAhead = _settings->GetEmulationConfig().RunAheadFrames > 0 && !_debugger && !_audioPlayerHud && !_rewindManager->IsRewinding() && _settings->GetEmulationSpeed() > 0 && _settings->GetEmulationSpeed() <= 100;
-		if(useRunAhead) {
-			RunFrameWithRunAhead();
-		} else {
-			_console->RunFrame();
-			_rewindManager->ProcessEndOfFrame();
-			_historyViewer->ProcessEndOfFrame();
-			ProcessSystemActions();
-		}
-
-		ProcessAutoSaveState();
+		EmulateFrame();
 
 		WaitForLock();
 
@@ -196,6 +218,52 @@ void Emulator::Run()
 	PlatformUtilities::EnableScreensaver();
 	PlatformUtilities::RestoreTimerResolution();
 }
+
+void Emulator::EmulateFrame()
+{
+	bool useRunAhead = _settings->GetEmulationConfig().RunAheadFrames > 0 && !_debugger && !_audioPlayerHud && !_rewindManager->IsRewinding() && _settings->GetEmulationSpeed() > 0 && _settings->GetEmulationSpeed() <= 100;
+	if(useRunAhead) {
+		RunFrameWithRunAhead();
+	} else {
+		_console->RunFrame();
+		_rewindManager->ProcessEndOfFrame();
+		_historyViewer->ProcessEndOfFrame();
+		ProcessSystemActions();
+	}
+
+	ProcessAutoSaveState();
+}
+
+#ifdef MESEN_NO_THREADS
+bool Emulator::RunFrame()
+{
+	if(!_console || _stopFlag) {
+		return false;
+	}
+
+	if(_paused && !_rewindManager->IsRewinding() && !_systemActionManager->IsResetPending()) {
+		return false;
+	}
+
+	{
+		auto lock = _runLock.AcquireSafe();
+		EmulateFrame();
+	}
+
+	if(_pauseOnNextFrame) {
+		_pauseOnNextFrame = false;
+		_paused = true;
+	}
+
+	if(_stopRequested) {
+		//SetStopCode() was called while the frame was running
+		_stopRequested = false;
+		Stop(true);
+	}
+
+	return true;
+}
+#endif
 
 void Emulator::ProcessAutoSaveState()
 {
@@ -285,9 +353,11 @@ void Emulator::OnBeforeSendFrame()
 
 void Emulator::ProcessEndOfFrame()
 {
-	bool useSpinWait = !_settings->GetVideoConfig().DisableHighPrecisionFramePacing && (_settings->GetEmulationSpeed() >= 50 && _settings->GetEmulationSpeed() <= 200);
-
 	if(!_isRunAheadFrame) {
+#ifndef MESEN_NO_THREADS
+		//Without threads, the host calls RunFrame() and is in charge of frame pacing
+		bool useSpinWait = !_settings->GetVideoConfig().DisableHighPrecisionFramePacing && (_settings->GetEmulationSpeed() >= 50 && _settings->GetEmulationSpeed() <= 200);
+
 		_frameLimiter->ProcessFrame();
 		while(_frameLimiter->WaitForNextFrame(useSpinWait)) {
 			if(_stopFlag || _frameDelay != GetFrameDelay() || _paused || _pauseOnNextFrame || _lockCounter > 0) {
@@ -301,6 +371,7 @@ void Emulator::ProcessEndOfFrame()
 			_frameDelay = newFrameDelay;
 			_frameLimiter->SetDelay(_frameDelay);
 		}
+#endif
 
 		_console->GetControlManager()->ProcessEndOfFrame();
 	}
@@ -575,7 +646,14 @@ bool Emulator::InternalLoadRom(VirtualFile romFile, VirtualFile patchFile, bool 
 
 	if(stopRom) {
 		_stopFlag = false;
+#ifdef MESEN_NO_THREADS
+		//No emulation thread: the host runs the emulation by calling RunFrame()
+		_isRunAheadFrame = false;
+		_stats->ResetStats();
+		_lastFrameTimer.Reset();
+#else
 		_emuThread.reset(new thread(&Emulator::Run, this));
+#endif
 	}
 
 	return true;
@@ -602,13 +680,27 @@ void Emulator::InitConsole(unique_ptr<IConsole>& newConsole, ConsoleMemoryInfo o
 
 void Emulator::TryLoadRom(VirtualFile& romFile, LoadRomResult& result, unique_ptr<IConsole>& console, bool useFileSignature)
 {
+#ifdef MESEN_CORE_NES
 	TryLoadRom<NesConsole>(romFile, result, console, useFileSignature);
+#endif
+#ifdef MESEN_CORE_SNES
 	TryLoadRom<SnesConsole>(romFile, result, console, useFileSignature);
+#endif
+#ifdef MESEN_CORE_GAMEBOY
 	TryLoadRom<Gameboy>(romFile, result, console, useFileSignature);
+#endif
+#ifdef MESEN_CORE_PCE
 	TryLoadRom<PceConsole>(romFile, result, console, useFileSignature);
+#endif
+#ifdef MESEN_CORE_SMS
 	TryLoadRom<SmsConsole>(romFile, result, console, useFileSignature);
+#endif
+#ifdef MESEN_CORE_GBA
 	TryLoadRom<GbaConsole>(romFile, result, console, useFileSignature);
+#endif
+#ifdef MESEN_CORE_WS
 	TryLoadRom<WsConsole>(romFile, result, console, useFileSignature);
+#endif
 }
 
 template<typename T>
@@ -1119,6 +1211,10 @@ void Emulator::ResetDebugger(bool startDebugger)
 		currentDbg->SuspendDebugger(false);
 	}
 
+#ifdef MESEN_NO_DEBUGGER
+	startDebugger = false;
+#endif
+
 	if(_emulationThreadId == std::this_thread::get_id()) {
 		_debugger.reset(startDebugger ? new Debugger(this, _console.get()) : nullptr);
 		_internalDebugger = _debugger.get();
@@ -1176,10 +1272,13 @@ void Emulator::SetStopCode(int32_t stopCode)
 	_stopCode = stopCode;
 	if(!_stopFlag && !_stopRequested) {
 		_stopRequested = true;
+#ifndef MESEN_NO_THREADS
+		//Without threads, RunFrame() stops the emulation once the current frame is done
 		thread stopEmuTask([this]() {
 			Stop(true);
 		});
 		stopEmuTask.detach();
+#endif
 	}
 }
 

@@ -6,6 +6,11 @@
 #include "Debugger/DebuggerFeatures.h"
 #include "Shared/SettingTypes.h"
 
+#ifdef MESEN_NO_DEBUGGER
+	//Debugger-less builds (e.g. WebAssembly) use a stand-in class with empty inline methods
+	#include "Debugger/DebuggerStub.h"
+#else
+
 class IConsole;
 class Emulator;
 class SnesCpu;
@@ -205,3 +210,5 @@ public:
 	CallstackManager* GetCallstackManager(CpuType cpuType);
 	IAssembler* GetAssembler(CpuType cpuType);
 };
+
+#endif

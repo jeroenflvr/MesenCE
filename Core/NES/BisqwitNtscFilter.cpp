@@ -49,6 +49,7 @@ BisqwitNtscFilter::BisqwitNtscFilter(Emulator* emu) : BaseVideoFilter(emu)
 		}
 	}
 
+#ifndef MESEN_NO_THREADS
 	_extraThread = std::thread([=]() {
 		//Worker thread to improve decode speed
 		while(!_stopThread) {
@@ -69,13 +70,16 @@ BisqwitNtscFilter::BisqwitNtscFilter(Emulator* emu) : BaseVideoFilter(emu)
 			_workDone = true;
 		}
 	});
+#endif
 }
 
 BisqwitNtscFilter::~BisqwitNtscFilter()
 {
+#ifndef MESEN_NO_THREADS
 	_stopThread = true;
 	_waitWork.Signal();
 	_extraThread.join();
+#endif
 }
 
 void BisqwitNtscFilter::ApplyFilter(uint16_t* ppuOutputBuffer)
@@ -86,10 +90,15 @@ void BisqwitNtscFilter::ApplyFilter(uint16_t* ppuOutputBuffer)
 		NesDefaultVideoFilter::ApplyPalBorder(ppuOutputBuffer);
 	}
 
+#ifdef MESEN_NO_THREADS
+	//No worker thread, decode the whole picture here
+	DecodeFrame(GetOverscan().Top, 239 - GetOverscan().Bottom, ppuOutputBuffer, GetOutputBuffer(), (GetVideoPhase() * 4) + GetOverscan().Top * 341 * 8);
+#else
 	_workDone = false;
 	_waitWork.Signal();
 	DecodeFrame(GetOverscan().Top, 120, ppuOutputBuffer, GetOutputBuffer(), (GetVideoPhase() * 4) + GetOverscan().Top * 341 * 8);
 	while(!_workDone) {}
+#endif
 }
 
 FrameInfo BisqwitNtscFilter::GetFrameInfo()

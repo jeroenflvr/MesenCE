@@ -248,10 +248,14 @@ void NesConsole::LoadHdPack(VirtualFile& romFile)
 
 			shared_ptr<HdPackData> data = _hdData.lock();
 			if(data) {
+#ifdef MESEN_NO_THREADS
+				data->LoadAsync();
+#else
 				thread asyncLoadData([data]() {
 					data->LoadAsync();
 				});
 				asyncLoadData.detach();
+#endif
 			}
 		}
 	}

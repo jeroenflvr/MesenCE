@@ -19,6 +19,9 @@ private:
 	ConsoleType _consoleType = ConsoleType::Snes;
 
 	unique_ptr<thread> _decodeThread;
+#ifdef MESEN_NO_THREADS
+	bool _started = false;
+#endif
 
 	SimpleLock _stopStartLock;
 	AutoResetEvent _waitForFrame;

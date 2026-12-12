@@ -45,6 +45,8 @@ void VideoRenderer::SetRendererSize(uint32_t width, uint32_t height)
 
 void VideoRenderer::StartThread()
 {
+#ifndef MESEN_NO_THREADS
+	//Without threads, the rendering device only receives frames via UpdateFrame() (HUDs are not drawn)
 	if(!_renderThread) {
 		auto lock = _stopStartLock.AcquireSafe();
 		if(!_renderThread) {
@@ -54,6 +56,7 @@ void VideoRenderer::StartThread()
 			_renderThread.reset(new std::thread(&VideoRenderer::RenderThread, this));
 		}
 	}
+#endif
 }
 
 void VideoRenderer::StopThread()

@@ -143,6 +143,7 @@ private:
 	void WaitForLock();
 	void WaitForPauseEnd();
 
+	void EmulateFrame();
 	void ProcessAutoSaveState();
 	bool ProcessSystemActions();
 	void RunFrameWithRunAhead();
@@ -178,6 +179,11 @@ public:
 	void Release();
 
 	void Run();
+#ifdef MESEN_NO_THREADS
+	//Runs a single frame on the caller's thread - replaces the emulation thread in builds without threads.
+	//Returns false if no frame was run (no game loaded, or emulation is paused)
+	bool RunFrame();
+#endif
 	void Stop(bool sendNotification, bool preventRecentGameSave = false, bool saveBattery = true);
 
 	void OnBeforeSendFrame();

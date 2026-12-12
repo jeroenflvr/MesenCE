@@ -205,7 +205,12 @@ RomTestResult RecordedRomTest::Run(string filename)
 			_runningTest = true;
 			_emu->Unlock();
 			_emu->Resume();
+#ifdef MESEN_NO_THREADS
+			//No emulation thread: run the test's frames here
+			while(_runningTest && _emu->RunFrame()) {}
+#else
 			_signal.Wait();
+#endif
 			if(!_isLastFrameGood) {
 				_emu->GetVideoDecoder()->TakeScreenshot(FolderUtilities::GetFilename(filename, false));
 			}

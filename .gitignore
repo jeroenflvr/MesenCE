@@ -190,3 +190,6 @@ packages/*
 
 TestHelper/*
 UI/Dependencies.zip
+
+# WebAssembly build output (see Wasm/README.md)
+Wasm/dist/

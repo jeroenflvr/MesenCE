@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Mesen NES - WebAssembly example</title>
+	<style>
+		body { font-family: system-ui, sans-serif; background: #1b1b1f; color: #ddd; margin: 0; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+		canvas { width: min(100%, 768px); background: #000; display: block; }
+		.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+		button, select, input { font: inherit; }
+		#status { min-height: 1.4em; color: #9c9; }
+		#drop { border: 2px dashed #555; padding: 12px 24px; border-radius: 8px; text-align: center; }
+		#drop.over { border-color: #9c9; }
+		small { color: #888; }
+	</style>
+</head>
+<body>
+	<div id="drop">
+		<label>Pick a game (.nes, .fds, .nsf, .zip...): <input type="file" id="file"></label>
+		<div><small>...or drop a file here. Nothing is uploaded: the game runs in this page.</small></div>
+	</div>
+
+	<canvas id="screen" width="256" height="240"></canvas>
+
+	<div class="toolbar">
+		<button id="pause" disabled>Pause</button>
+		<button id="reset" disabled>Reset</button>
+		<button id="save" disabled>Save state</button>
+		<button id="load" disabled>Load state</button>
+		<label><input type="checkbox" id="mute"> Mute</label>
+		<label>Speed
+			<select id="speed">
+				<option value="0.5">50%</option>
+				<option value="1" selected>100%</option>
+				<option value="2">200%</option>
+				<option value="4">400%</option>
+			</select>
+		</label>
+		<label>Filter
+			<select id="filter">
+				<option value="None" selected>None</option>
+				<option value="NtscBlargg">NTSC (blargg)</option>
+				<option value="NtscBisqwit">NTSC (Bisqwit)</option>
+				<option value="xBRZ3x">xBRZ 3x</option>
+				<option value="HQ3x">HQ 3x</option>
+			</select>
+		</label>
+	</div>
+
+	<div id="status">Loading the emulator...</div>
+	<small>Keyboard: arrows, X (A), Z (B), Enter (Start), right Shift (Select). Gamepads are detected automatically.</small>
+
+	<script type="module">
+		import { MesenNesPlayer, MesenError, VideoFilter, createIndexedDbStorage } from '../dist/mesen-nes-player.js';
+
+		const $ = (id) => document.getElementById(id);
+		const status = (text) => { $('status').textContent = text; };
+
+		const player = await MesenNesPlayer.create({
+			canvas: $('screen'),
+			//Keep battery saves (e.g. Zelda's save slots) between visits
+			saveStorage: createIndexedDbStorage(),
+			onMessage: status
+		});
+		window.player = player;
+		status(`Mesen ${player.core.version} is ready - pick a game.`);
+
+		let savedState = null;
+
+		async function loadGame(file) {
+			try {
+				const info = await player.loadRom(file);
+				savedState = null;
+				for(const id of ['pause', 'reset', 'save']) {
+					$(id).disabled = false;
+				}
+				$('load').disabled = true;
+				$('pause').textContent = 'Pause';
+				player.start();
+				status(`${info.name} - mapper ${info.mapper}, ${info.region}`);
+			} catch(e) {
+				if(e instanceof MesenError && e.missingFirmware) {
+					status(`This game needs the firmware file "${e.missingFirmware.fileName}" - see the README.`);
+				} else {
+					status(e.message);
+				}
+			}
+		}
+
+		$('file').addEventListener('change', (e) => e.target.files[0] && loadGame(e.target.files[0]));
+
+		const drop = $('drop');
+		drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+		drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+		drop.addEventListener('drop', (e) => {
+			e.preventDefault();
+			drop.classList.remove('over');
+			if(e.dataTransfer.files[0]) {
+				loadGame(e.dataTransfer.files[0]);
+			}
+		});
+
+		$('pause').addEventListener('click', () => {
+			if(player.running) {
+				player.pause();
+			} else {
+				player.start();
+			}
+			$('pause').textContent = player.running ? 'Pause' : 'Resume';
+		});
+		$('reset').addEventListener('click', () => player.core.reset());
+		$('save').addEventListener('click', () => {
+			savedState = player.core.saveState();
+			$('load').disabled = !savedState;
+			status('State saved.');
+		});
+		$('load').addEventListener('click', () => status(player.core.loadState(savedState) ? 'State loaded.' : 'Could not load the state.'));
+		$('mute').addEventListener('change', (e) => { player.muted = e.target.checked; });
+		$('speed').addEventListener('change', (e) => { player.speed = Number(e.target.value); });
+		$('filter').addEventListener('change', (e) => player.core.setOption('videoFilter', VideoFilter[e.target.value]));
+	</script>
+</body>
+</html>

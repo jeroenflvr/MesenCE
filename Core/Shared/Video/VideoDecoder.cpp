@@ -191,6 +191,10 @@ void VideoDecoder::UpdateFrame(RenderedFrame frame, bool sync, bool forRewind)
 	_emu->OnBeforeSendFrame();
 
 	_frame = frame;
+#ifdef MESEN_NO_THREADS
+	//No decode thread, frames are always decoded synchronously
+	sync = true;
+#endif
 	if(sync) {
 		DecodeFrame(forRewind);
 	} else {
@@ -203,7 +207,7 @@ void VideoDecoder::UpdateFrame(RenderedFrame frame, bool sync, bool forRewind)
 void VideoDecoder::StartThread()
 {
 	auto lock = _stopStartLock.AcquireSafe();
-	if(!_decodeThread) {
+	if(!IsRunning()) {
 		_videoFilter.reset();
 		UpdateVideoFilter();
 		_videoFilter->SetBaseFrameInfo(_baseFrameSize);
@@ -214,7 +218,11 @@ void VideoDecoder::StartThread()
 
 		_emu->GetVideoRenderer()->ClearFrame();
 
+#ifdef MESEN_NO_THREADS
+		_started = true;
+#else
 		_decodeThread.reset(new thread(&VideoDecoder::DecodeThread, this));
+#endif
 	}
 }
 
@@ -222,11 +230,15 @@ void VideoDecoder::StopThread()
 {
 	auto lock = _stopStartLock.AcquireSafe();
 	_stopFlag = true;
-	if(_decodeThread) {
+	if(IsRunning()) {
+#ifdef MESEN_NO_THREADS
+		_started = false;
+#else
 		_waitForFrame.Signal();
 		_decodeThread->join();
 
 		_decodeThread.reset();
+#endif
 
 		//Clear whole screen
 		_emu->GetVideoRenderer()->ClearFrame();
@@ -235,7 +247,11 @@ void VideoDecoder::StopThread()
 
 bool VideoDecoder::IsRunning()
 {
+#ifdef MESEN_NO_THREADS
+	return _started;
+#else
 	return _decodeThread != nullptr;
+#endif
 }
 
 void VideoDecoder::TakeScreenshot(string romName)

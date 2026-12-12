@@ -1,0 +1,38 @@
+{
+  "name": "mesen-nes-wasm",
+  "version": "2.2.1",
+  "description": "WebAssembly build of Mesen's NES/Famicom emulation core, with a ready-made player for web pages",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "main": "./dist/mesen-nes.js",
+  "types": "./dist/mesen-nes.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/mesen-nes.d.ts",
+      "default": "./dist/mesen-nes.js"
+    },
+    "./player": {
+      "types": "./dist/mesen-nes-player.d.ts",
+      "default": "./dist/mesen-nes-player.js"
+    },
+    "./mesen-nes-core.wasm": "./dist/mesen-nes-core.wasm",
+    "./mesen-nes-audio-worklet.js": "./dist/mesen-nes-audio-worklet.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "make",
+    "test": "node --test test/test.mjs"
+  },
+  "keywords": [
+    "nes",
+    "famicom",
+    "emulator",
+    "webassembly",
+    "wasm",
+    "mesen"
+  ]
+}
